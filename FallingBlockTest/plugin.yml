@@ -1,0 +1,6 @@
+main: me.EthanBilbrey.FallingBlockTest.Main
+name: FallingBlockTest
+version: 1.0
+api-version: 1.16
+author: Ethan Bilbrey
+description: Testing stuff with falling blocks in Minecraft

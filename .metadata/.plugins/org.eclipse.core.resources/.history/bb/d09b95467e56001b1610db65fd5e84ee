@@ -1,0 +1,215 @@
+package me.EthanBilbrey.FallingBlockTest;
+
+
+import org.bukkit.Bukkit;
+import org.bukkit.Effect;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.Sound;
+import org.bukkit.World;
+import org.bukkit.entity.FallingBlock;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntityChangeBlockEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.util.Vector;
+
+
+public class BlockEntity implements Listener
+{
+	private static FallingBlock fblock;
+	private static Material material;
+	private static String name;
+	private static int taskId;
+	private static boolean isAlive;
+	private static int ticks;
+	private static Double health;
+	private static Player player;
+	 
+	public BlockEntity() 
+	{
+		// default
+	}
+	
+	public BlockEntity(Player p, Location loc, Material mat, String name) 
+	{
+		spawnBlock(p, loc, mat, name);
+		p.sendMessage("Block " + name + " has been created");
+	}
+	
+	@EventHandler
+	public static void onPlayerLeave(PlayerQuitEvent e) 
+	{
+		if(e.getPlayer().equals(player)) 
+		{
+			isAlive = false;
+			if(fblock != null) 
+			{
+				fblock.remove();
+				Bukkit.getScheduler().cancelTask(taskId);
+			}
+			
+		}
+	}
+	//if falling block changes to a block, get rid of block and spawn new falling block
+	@EventHandler
+	public static void onBlockChange(EntityChangeBlockEvent e) 
+	{
+		if(e.getEntity().equals(fblock)) 
+		{
+			e.setCancelled(true);
+			fblock.remove();
+			if(isAlive)
+			{
+				respawnBlock(material);
+			}
+		}
+	}
+	
+	@SuppressWarnings("deprecation")
+	public static void spawnBlock(Player p, Location blockLocation, Material mat, String n) 
+	{
+		player = p;
+		World world = player.getLocation().getWorld();
+		name = n;
+		
+		fblock = world.spawnFallingBlock(blockLocation, mat, (byte) 0);
+		fblock.setGravity(false);
+		fblock.setHurtEntities(false);
+		fblock.setDropItem(false);
+		fblock.setCustomName(n);
+		
+		isAlive = true;
+		material = mat;
+		health = Double.valueOf(Math.min(Math.max(material.getHardness() * 20.0F, 2.0F), 500.0F));
+		ticks = 0;
+		
+		move();
+	}
+	@SuppressWarnings("deprecation")
+	public static void respawnBlock(Material mat) 
+	{
+		if(fblock != null) 
+		{
+			material = mat;
+			World world = player.getWorld();
+			fblock = world.spawnFallingBlock(fblock.getLocation(), material, (byte) 0);
+			fblock.setGravity(false);
+			fblock.setHurtEntities(false);
+			fblock.setDropItem(false);
+		}
+	}
+	public static void move() 
+	{
+		if(fblock != null) 
+		{
+			taskId = Bukkit.getServer().getScheduler().scheduleSyncRepeatingTask(Main.getPlugin(), () -> {
+				
+				
+				Double distance = Math.sqrt(
+						((player.getLocation().getX() - fblock.getLocation().getX()) * (player.getLocation().getX() - fblock.getLocation().getX())) +
+						((player.getLocation().getY() - fblock.getLocation().getY()) * (player.getLocation().getY() - fblock.getLocation().getY())) +
+						((player.getLocation().getZ() - fblock.getLocation().getZ()) * (player.getLocation().getZ() - fblock.getLocation().getZ())));
+				if(distance > 2.5) 
+				{
+					//block used to get stuck if spawned lower than player, this fixes it in every case
+					if(fblock.getLocation().getY() < player.getLocation().getY()) 
+					{
+						fblock.setVelocity(player.getEyeLocation().toVector().subtract(fblock.getLocation().toVector()).multiply(0.03));
+					}
+					else if(fblock.getLocation().getY() > player.getLocation().getY()) 
+					{
+						fblock.setVelocity(player.getEyeLocation().clone().subtract(0, 1,0).toVector().subtract(fblock.getLocation().toVector()).multiply(0.03));
+					}
+					else 
+					{
+						Vector direction = player.getLocation().toVector().subtract(fblock.getLocation().toVector()).multiply(0.03);
+						fblock.setVelocity(direction);
+					}
+				}
+				else 
+				{
+					Vector stop = new Vector(0, 0, 0);
+					fblock.setVelocity(stop);
+					attack(5.0, ticks);
+				}
+
+				ticks++;
+				if(ticks == 100) 
+				{
+					ticks = 0;
+				}
+				else if(ticks % 30 == 0) 
+				{
+					player.sendMessage(name + " reset");
+					resetBlock();
+				}
+			}, 0L, 5L);
+		}
+	}
+	//sometimes falling block disappears so i reset it every 5 seconds in move()
+	public static void resetBlock() 
+	{
+		fblock.remove();
+		respawnBlock(material);
+	}
+	public boolean takeDamage(Double damage) 
+	{
+		health -= damage;
+		fblock.getWorld().playSound(fblock.getLocation(), Sound.ENTITY_GENERIC_HURT, 1.0f, 1.0f);
+		player.sendMessage(name + " was hit");
+		if(health <= 0.0) 
+		{
+			player.sendMessage(name + " died");
+			fblock.getWorld().playSound(fblock.getLocation(), Sound.ENTITY_GENERIC_DEATH, 1.0f, 1.0f);
+			die();
+			return true;
+		}
+		return false;
+	}
+	public static void die() 
+	{
+		isAlive = false;
+		Bukkit.getServer().getScheduler().cancelTask(taskId);
+		fblock.getWorld().playEffect(fblock.getLocation(), Effect.SMOKE, 2);
+		fblock.getWorld().dropItem(fblock.getLocation(), new ItemStack(fblock.getBlockData().getMaterial()));
+		fblock.remove();
+		
+	}
+	public static void attack(Double damage, int tick) 
+	{
+		
+		if(tick % 30 == 0) 
+		{
+			if(player.getHealth() <= 0) 
+			{
+				String blockName = material.name();
+				blockName = blockName.replace('_', ' ');
+				blockName = blockName.toLowerCase();
+				Bukkit.broadcastMessage(player.getDisplayName() + " was killed by " + blockName);
+			}
+			else 
+			{
+				player.damage(damage);
+			}
+		}
+	}
+	public Location getLocation() 
+	{
+		return fblock.getLocation();
+	}
+	public Double getHealth() 
+	{
+		return health;
+	}
+	public String getName() 
+	{
+		return fblock.getCustomName();
+	}
+	public int getTaskId() 
+	{
+		return taskId;
+	}
+}
